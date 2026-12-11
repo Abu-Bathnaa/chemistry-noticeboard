@@ -20,24 +20,6 @@
 
     h1 { line-height: 1.2; }
 
-    .filter {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 0.5rem 0.75rem;
-    }
-
-    label { font-weight: 600; }
-
-    select {
-      padding: 0.5rem 0.75rem;
-      border: 1px solid #698679;
-      border-radius: 0.4rem;
-      background: white;
-      color: inherit;
-      font: inherit;
-    }
-
     article {
       background: white;
       border: 1px solid #c5ded1;
@@ -45,170 +27,130 @@
       border-radius: 0.75rem;
       margin: 1rem 0;
       padding: 1rem 1.25rem;
-      overflow-wrap: anywhere;
     }
 
     article h2 {
-      margin: 0;
+      margin: 0 0 0.4rem;
       font-size: 1.15rem;
-    }
-
-    article time {
-      display: block;
-      margin: 0.25rem 0 0.5rem;
-      color: #486356;
-      font-size: 0.875rem;
     }
 
     article p {
       margin: 0;
       white-space: pre-wrap;
-    }
-
-    .resource-link {
-      display: inline-block;
-      margin-top: 0.75rem;
-      padding: 0.45rem 0.75rem;
-      border: 1px solid #23744e;
-      border-radius: 0.4rem;
-      color: #173329;
-      font-weight: 600;
-    }
-
-    .resource-link:hover {
-      background: #e5f3eb;
+      overflow-wrap: anywhere;
     }
   </style>
 </head>
 <body>
   <main>
     <h1>Chemistry Revision Noticeboard</h1>
-
-    <div class="filter">
-      <label for="audience-filter">Show notices for</label>
-      <select id="audience-filter">
-        <option value="all">All notices</option>
-        <option value="grade-11">Grade 11</option>
-        <option value="grade-12">Grade 12</option>
-      </select>
-    </div>
-
+    <label for="audience-filter">Show notices for</label>
+    <select id="audience-filter">
+      <option value="all">All notices</option>
+      <option value="grade-11">Grade 11</option>
+      <option value="grade-12">Grade 12</option>
+    </select>
     <p id="status" role="status">Loading notices…</p>
     <section id="notices" aria-label="Published notices"></section>
   </main>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
+    // Replace these two values with yours.
     const projectUrl = "https://nbrzcnuimkpjulatcuhu.supabase.co";
     const publishableKey = "sb_publishable_cc6ZmAi5nQt4enVlAnBN0Q_FrEPtGrp";
 
     const audienceFilter = document.querySelector("#audience-filter");
-    const statusLine = document.querySelector("#status");
-    const noticeList = document.querySelector("#notices");
+    const status = document.querySelector("#status");
+    const notices = document.querySelector("#notices");
 
-    const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-      dateStyle: "medium",
-      timeZone: "Indian/Maldives"
-    });
+    let latestRequest = 0;
+    let client;
 
-    function getSafeResourceUrl(value) {
-      if (!value) return null;
-
+    async function loadNotices() {
+      const request = ++latestRequest;
+      const audience = audienceFilter.value;
+      notices.replaceChildren();
+      status.textContent = "Loading notices…";
       try {
-        const url = new URL(value);
+        client ??= window.supabase.createClient(projectUrl, publishableKey, {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false
+          }
+        });
 
-        if (url.protocol === "https:" && !url.username && !url.password) {
-          return url.href;
+        const query = client
+          .from("notices")
+          .select("id, title, message, created_at, resource_url, pinned")
+          .order("pinned", { ascending: false })
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false })
+          .limit(20);
+
+        if (audience !== "all") {
+          query.in("audience", ["all", audience]);
         }
-      } catch {
-        return null;
-      }
 
-      return null;
-    }
+        const { data, error } = await query;
+        if (request !== latestRequest) return;
+        if (error) throw error;
 
-    function createNoticeCard(notice) {
-      const card = document.createElement("article");
-      const title = document.createElement("h2");
-      const date = document.createElement("time");
-      const message = document.createElement("p");
+        status.textContent = data.length
+          ? "Latest revision notices"
+          : "No published notices for this selection.";
 
-      title.textContent = notice.title;
-      date.dateTime = notice.created_at;
-      date.textContent = `Added ${dateFormatter.format(new Date(notice.created_at))}`;
-      message.textContent = notice.message;
-      card.append(title, date, message);
+        for (const notice of data) {
+          const card = document.createElement("article");
+          const title = document.createElement("h2");
+          const message = document.createElement("p");
 
-      const resourceUrl = getSafeResourceUrl(notice.resource_url);
+          title.textContent = notice.title;
+          message.textContent = notice.message;
+          const date = document.createElement("time");
+          date.dateTime = notice.created_at;
 
-      if (resourceUrl) {
-        const resourceLink = document.createElement("a");
-        resourceLink.href = resourceUrl;
-        resourceLink.className = "resource-link";
-        resourceLink.textContent = "Open resource";
-        resourceLink.setAttribute("aria-label", `Open resource for ${notice.title}`);
-        card.append(resourceLink);
-      }
+          const formattedDate = new Intl.DateTimeFormat("en-GB", {
+            dateStyle: "medium",
+            timeZone: "Indian/Maldives"
+          }).format(new Date(notice.created_at));
 
-      return card;
-    }
-
-    function startNoticeboard() {
-      const client = window.supabase.createClient(projectUrl, publishableKey, {
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-          detectSessionInUrl: false
-        }
-      });
-
-      let latestRequest = 0;
-
-      async function loadNotices() {
-        const request = ++latestRequest;
-        const audience = audienceFilter.value;
-
-        statusLine.textContent = "Loading notices…";
-        noticeList.replaceChildren();
-
-        try {
-          const query = client
-            .from("notices")
-            .select("id, title, message, created_at, resource_url")
-            .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .limit(20);
-
-          if (audience !== "all") {
-            query.in("audience", ["all", audience]);
+          date.textContent = `Added ${formattedDate}`;
+          card.append(title, date, message);
+          if (notice.pinned) {
+            const label = document.createElement("strong");
+            label.textContent = "Pinned";
+            card.prepend(label);
           }
 
-          const { data, error } = await query;
-          if (request !== latestRequest) return;
-          if (error) throw error;
+          if (notice.resource_url) {
+            try {
+              const url = new URL(notice.resource_url);
+              if (url.protocol === "https:" && !url.username && !url.password) {
+                const link = document.createElement("a");
+                link.href = url.href;
+                link.textContent = "Open resource";
+                link.style.display = "inline-block";
+                link.style.marginTop = "0.75rem";
+                card.append(link);
+              }
+            } catch {
+              // Leave invalid resource links out of the notice.
+            }
+          }
 
-          statusLine.textContent = data.length
-            ? "Latest revision notices"
-            : "No published notices for this selection.";
-
-          noticeList.replaceChildren(...data.map(createNoticeCard));
-        } catch (error) {
-          if (request !== latestRequest) return;
-          statusLine.textContent = "Could not load notices. Please reload the page.";
-          console.error(error);
+          notices.append(card);
         }
+      } catch (error) {
+        if (request !== latestRequest) return;
+        status.textContent = "Could not load notices. Check the setup and reload.";
+        console.error(error);
       }
-
-      audienceFilter.addEventListener("change", loadNotices);
-      loadNotices();
     }
 
-    try {
-      startNoticeboard();
-    } catch (error) {
-      statusLine.textContent = "Could not start the noticeboard. Please reload the page.";
-      console.error(error);
-    }
+    audienceFilter.addEventListener("change", loadNotices);
+    loadNotices();
   </script>
 </body>
 </html>
