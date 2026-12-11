@@ -80,7 +80,16 @@
 
           title.textContent = notice.title;
           message.textContent = notice.message;
-          card.append(title, message);
+          const date = document.createElement("time");
+date.dateTime = notice.created_at;
+
+const formattedDate = new Intl.DateTimeFormat("en-GB", {
+  dateStyle: "medium",
+  timeZone: "Indian/Maldives"
+}).format(new Date(notice.created_at));
+
+date.textContent = `Added ${formattedDate}`;
+card.append(title, date, message);
           notices.append(card);
         }
       } catch (error) {
