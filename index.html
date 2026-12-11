@@ -44,6 +44,12 @@
 <body>
   <main>
     <h1>Chemistry Revision Noticeboard</h1>
+    <label for="audience-filter">Show notices for</label>
+    <select id="audience-filter">
+      <option value="all">All notices</option>
+      <option value="grade-11">Grade 11</option>
+      <option value="grade-12">Grade 12</option>
+    </select>
     <p id="status" role="status">Loading notices…</p>
     <section id="notices" aria-label="Published notices"></section>
   </main>
@@ -54,24 +60,45 @@
     const projectUrl = "https://nbrzcnuimkpjulatcuhu.supabase.co";
     const publishableKey = "sb_publishable_cc6ZmAi5nQt4enVlAnBN0Q_FrEPtGrp";
 
+    const audienceFilter = document.querySelector("#audience-filter");
     const status = document.querySelector("#status");
     const notices = document.querySelector("#notices");
 
+    let latestRequest = 0;
+    let client;
+
     async function loadNotices() {
+      const request = ++latestRequest;
+      const audience = audienceFilter.value;
+      notices.replaceChildren();
+      status.textContent = "Loading notices…";
       try {
-        const client = window.supabase.createClient(projectUrl, publishableKey);
-        const { data, error } = await client
+        client ??= window.supabase.createClient(projectUrl, publishableKey, {
+          auth: {
+            persistSession: false,
+            autoRefreshToken: false,
+            detectSessionInUrl: false
+          }
+        });
+
+        const query = client
           .from("notices")
           .select("id, title, message, created_at")
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .limit(20);
 
+        if (audience !== "all") {
+          query.in("audience", ["all", audience]);
+        }
+
+        const { data, error } = await query;
+        if (request !== latestRequest) return;
         if (error) throw error;
 
         status.textContent = data.length
           ? "Latest revision notices"
-          : "There are no published notices yet.";
+          : "No published notices for this selection.";
 
         for (const notice of data) {
           const card = document.createElement("article");
@@ -81,23 +108,25 @@
           title.textContent = notice.title;
           message.textContent = notice.message;
           const date = document.createElement("time");
-date.dateTime = notice.created_at;
+          date.dateTime = notice.created_at;
 
-const formattedDate = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "Indian/Maldives"
-}).format(new Date(notice.created_at));
+          const formattedDate = new Intl.DateTimeFormat("en-GB", {
+            dateStyle: "medium",
+            timeZone: "Indian/Maldives"
+          }).format(new Date(notice.created_at));
 
-date.textContent = `Added ${formattedDate}`;
-card.append(title, date, message);
+          date.textContent = `Added ${formattedDate}`;
+          card.append(title, date, message);
           notices.append(card);
         }
       } catch (error) {
+        if (request !== latestRequest) return;
         status.textContent = "Could not load notices. Check the setup and reload.";
         console.error(error);
       }
     }
 
+    audienceFilter.addEventListener("change", loadNotices);
     loadNotices();
   </script>
 </body>
