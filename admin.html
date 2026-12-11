@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Teacher Admin | Chemistry Noticeboard</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f2f7f4;
+      color: #173329;
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 42rem;
+      margin: 2rem auto;
+      padding: 0 1rem;
+    }
+
+    form, article {
+      background: white;
+      border: 1px solid #c5ded1;
+      border-radius: 0.75rem;
+      margin: 1rem 0;
+      padding: 1rem;
+    }
+
+    label { display: block; margin-bottom: 1rem; }
+
+    input, textarea {
+      display: block;
+      box-sizing: border-box;
+      width: 100%;
+      padding: 0.6rem;
+      border: 1px solid #698679;
+      border-radius: 0.4rem;
+      font: inherit;
+    }
+
+    button {
+      padding: 0.55rem 0.8rem;
+      margin: 0.2rem;
+      border: 1px solid #23744e;
+      border-radius: 0.4rem;
+      background: white;
+      color: #173329;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button[type="submit"] { background: #23744e; color: white; }
+    button:disabled { opacity: 0.55; cursor: wait; }
+    article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="./">View public noticeboard</a>
+    <h1>Teacher Admin</h1>
+    <p id="status" role="status">Checking sign-in…</p>
+
+    <form id="login" hidden>
+      <label>Email
+        <input id="email" type="email" autocomplete="username" required>
+      </label>
+      <label>Password
+        <input id="password" type="password"
+               autocomplete="current-password" required>
+      </label>
+      <button type="submit">Sign in</button>
+    </form>
+
+    <section id="dashboard" hidden>
+      <button id="sign-out" type="button">Sign out</button>
+
+      <form id="editor">
+        <h2 id="editor-heading">New notice</h2>
+        <label>Title
+          <input id="title" required>
+        </label>
+        <label>Message
+          <textarea id="message" rows="4" required></textarea>
+        </label>
+        <button id="save" type="submit">Save draft</button>
+        <button id="cancel" type="button" hidden>Cancel edit</button>
+      </form>
+
+      <h2>Notices</h2>
+      <div id="notice-list"></div>
+    </section>
+  </main>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    const projectUrl = "https://nbrzcnuimkpjulatcuhu.supabase.co";
+    const publishableKey = "sb_publishable_cc6ZmAi5nQt4enVlAnBN0Q_FrEPtGrp";
+    const teacherId = "304cdfc0-6c2f-408a-9982-782ce9d188ff";
+
+    const get = (id) => document.getElementById(id);
+    const login = get("login");
+    const dashboard = get("dashboard");
+    const editor = get("editor");
+    const list = get("notice-list");
+    const statusLine = get("status");
+    const titleInput = get("title");
+    const messageInput = get("message");
+
+    let client;
+    let editingId = null;
+
+    function resetEditor() {
+      editingId = null;
+      editor.reset();
+      get("editor-heading").textContent = "New notice";
+      get("save").textContent = "Save draft";
+      get("cancel").hidden = true;
+    }
+
+    async function run(action) {
+      document.querySelectorAll("button").forEach((button) => {
+        button.disabled = true;
+      });
+
+      try {
+        await action();
+      } catch (error) {
+        statusLine.textContent = error.message || "Something went wrong.";
+      } finally {
+        document.querySelectorAll("button").forEach((button) => {
+          button.disabled = false;
+        });
+      }
+    }
+
+    function makeButton(label, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.addEventListener("click", onClick);
+      return button;
+    }
+
+    async function loadNotices() {
+      const { data, error } = await client
+        .from("notices")
+        .select("id, title, message, published")
+        .order("id", { ascending: false });
+
+      if (error) throw error;
+      list.replaceChildren();
+
+      if (!data.length) {
+        list.textContent = "No notices yet.";
+        return;
+      }
+
+      for (const notice of data) {
+        const card = document.createElement("article");
+        const heading = document.createElement("h3");
+        const publication = document.createElement("p");
+        const message = document.createElement("p");
+
+        heading.textContent = notice.title;
+        publication.textContent = notice.published ? "Published" : "Draft";
+        message.textContent = notice.message;
+
+        const edit = makeButton("Edit", () => {
+          editingId = notice.id;
+          titleInput.value = notice.title;
+          messageInput.value = notice.message;
+          get("editor-heading").textContent = "Edit notice";
+          get("save").textContent = "Save changes";
+          get("cancel").hidden = false;
+          titleInput.focus();
+        });
+
+        const toggle = makeButton(
+          notice.published ? "Unpublish" : "Publish",
+          () => run(async () => {
+            await updateNotice(notice.id, { published: !notice.published });
+            statusLine.textContent = notice.published
+              ? "Notice unpublished."
+              : "Notice published.";
+            await loadNotices();
+          })
+        );
+
+        card.append(heading, publication, message, edit, toggle);
+        list.append(card);
+      }
+    }
+
+    async function updateNotice(id, changes) {
+      const { error } = await client
+        .from("notices")
+        .update(changes)
+        .eq("id", id)
+        .select("id")
+        .single();
+
+      if (error) throw error;
+    }
+
+    async function showSession(session) {
+      const isTeacher = session?.user.id === teacherId;
+      login.hidden = Boolean(session);
+      dashboard.hidden = !isTeacher;
+      resetEditor();
+      list.replaceChildren();
+
+      if (!session) {
+        statusLine.textContent = "Sign in with your teacher account.";
+        return;
+      }
+
+      if (!isTeacher) {
+        login.hidden = false;
+        await client.auth.signOut({ scope: "local" });
+        statusLine.textContent = "This account does not have teacher access.";
+        return;
+      }
+
+      statusLine.textContent = "Signed in as teacher.";
+      await loadNotices();
+    }
+
+    login.addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(async () => {
+        const { data, error } = await client.auth.signInWithPassword({
+          email: get("email").value.trim(),
+          password: get("password").value
+        });
+
+        get("password").value = "";
+        if (error) throw error;
+        await showSession(data.session);
+      });
+    });
+
+    editor.addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(async () => {
+        const changes = {
+          title: titleInput.value.trim(),
+          message: messageInput.value.trim()
+        };
+
+        if (!changes.title || !changes.message) {
+          throw new Error("Enter both a title and a message.");
+        }
+
+        if (editingId === null) {
+          const { error } = await client
+            .from("notices")
+            .insert({ ...changes, published: false });
+
+          if (error) throw error;
+          statusLine.textContent = "Draft saved.";
+        } else {
+          await updateNotice(editingId, changes);
+          statusLine.textContent = "Changes saved.";
+        }
+
+        resetEditor();
+        await loadNotices();
+      });
+    });
+
+    get("cancel").addEventListener("click", resetEditor);
+
+    get("sign-out").addEventListener("click", () => run(async () => {
+      const { error } = await client.auth.signOut({ scope: "local" });
+      if (error) throw error;
+      await showSession(null);
+    }));
+
+    run(async () => {
+      client = window.supabase.createClient(projectUrl, publishableKey, {
+        auth: {
+          storageKey: "chemistry-noticeboard-teacher",
+          detectSessionInUrl: false
+        }
+      });
+
+      const { data, error } = await client.auth.getSession();
+      if (error) throw error;
+      await showSession(data.session);
+    });
+  </script>
+</body>
+</html>
