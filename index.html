@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chemistry Revision Noticeboard</title>
+  <title>What’s Cooking in Chemistry?</title>
   <meta name="theme-color" content="#123d32">
   <link rel="stylesheet" href="./styles.css">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -13,33 +13,58 @@
 </head>
 <body>
   <main>
-    <header class="hero">
+    <header class="hero hero-public">
       <div class="hero-bar">
         <img src="./icon-192.png" alt="">
-        <div class="hero-actions">
-          <a class="admin-link" href="./admin.html">Teacher Admin</a>
-          <button id="install-app" type="button" hidden>Install app</button>
-        </div>
+        <button id="install-app" type="button" hidden>Install app</button>
       </div>
-      <h1>Chemistry Revision Noticeboard</h1>
+      <div class="hero-copy">
+        <h1>What’s Cooking <span>in Chemistry?</span></h1>
+        <p>Revision notices and upcoming exams</p>
+      </div>
     </header>
-    <div class="filters" role="group" aria-label="Noticeboard views">
-      <button id="notices-view" type="button" aria-pressed="true">Notices</button>
-      <button id="exams-view" type="button" aria-pressed="false">Upcoming Exams</button>
-    </div>
-    <div class="filters">
-    <label for="audience-filter">Show for</label>
-    <select id="audience-filter">
-      <option value="all">All grades</option>
-      <option value="grade-11">Grade 11</option>
-      <option value="grade-12">Grade 12</option>
-    </select>
-    </div>
-    <p id="status" role="status">Loading notices…</p>
-    <section id="notices" aria-label="Published notices"></section>
+    <nav id="role-picker" class="role-picker" aria-label="Choose your view">
+      <a class="role-card" href="./index.html?view=student">
+        <svg class="role-icon" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m5 18 19-9 19 9-19 9-19-9Zm8 4v10c6 5 16 5 22 0V22m8-4v13"/>
+        </svg>
+        <span><strong>Student</strong><small>See notices and upcoming exams</small></span>
+      </a>
+      <a class="role-card" href="./admin.html">
+        <svg class="role-icon" aria-hidden="true" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M23 34h18V10H14v6m11 10 9-7m-5-3h6v6M5 39v-4a8 8 0 0 1 16 0v4"/>
+          <circle cx="13" cy="22" r="5"/>
+        </svg>
+        <span><strong>Teacher</strong><small>Sign in to manage the noticeboard</small></span>
+      </a>
+    </nav>
+    <section id="student-view" aria-label="Student view" hidden>
+      <nav class="view-nav" aria-label="App views">
+        <span class="view-label">Student view</span>
+        <a class="view-link" href="./index.html">Switch role</a>
+        <a class="view-link view-link-primary" id="teacher-return" href="./admin.html" hidden>Back to Teacher view</a>
+      </nav>
+      <div class="filters" role="group" aria-label="Noticeboard views">
+        <button id="notices-view" type="button" aria-pressed="true">Notices</button>
+        <button id="exams-view" type="button" aria-pressed="false">Upcoming Exams</button>
+      </div>
+      <div class="filters">
+        <label for="audience-filter">Show for</label>
+        <select id="audience-filter">
+          <option value="all">All grades</option>
+          <option value="grade-11">Grade 11</option>
+          <option value="grade-12">Grade 12</option>
+        </select>
+      </div>
+      <p id="status" role="status">Loading notices…</p>
+      <section id="notices" aria-label="Published notices"></section>
+    </section>
   </main>
+  <footer class="site-footer">
+    <span class="footer-heart" aria-hidden="true">♥</span>
+    <span>with Love, <strong>Baarak Learning</strong></span>
+  </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
     // Replace these two values with yours.
     const projectUrl = "https://nbrzcnuimkpjulatcuhu.supabase.co";
@@ -212,11 +237,27 @@
       loadNotices();
     }
 
-    noticesView.addEventListener("click", () => setView(false));
-    examsView.addEventListener("click", () => setView(true));
-    audienceFilter.addEventListener("change", loadNotices);
-    loadNotices();
-    window.setInterval(updateCountdowns, 1000);
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.get("view") === "student") {
+      document.querySelector("#role-picker").hidden = true;
+      document.querySelector("#student-view").hidden = false;
+      document.querySelector("#teacher-return").hidden = params.get("preview") !== "teacher";
+
+      const sdk = document.createElement("script");
+      sdk.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+      sdk.addEventListener("load", () => {
+        noticesView.addEventListener("click", () => setView(false));
+        examsView.addEventListener("click", () => setView(true));
+        audienceFilter.addEventListener("change", loadNotices);
+        loadNotices();
+        window.setInterval(updateCountdowns, 1000);
+      });
+      sdk.addEventListener("error", () => {
+        status.textContent = "Could not load notices. Check your connection and reload.";
+      });
+      document.head.append(sdk);
+    }
   </script>
 </body>
 </html>

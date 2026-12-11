@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Teacher Admin | Chemistry Revision Noticeboard</title>
+  <title>Teacher Admin | What’s Cooking in Chemistry?</title>
   <meta name="theme-color" content="#123d32">
   <link rel="stylesheet" href="./styles.css">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -15,10 +15,10 @@
   <main>
     <header class="hero">
       <div class="hero-bar">
-        <a href="./index.html">Public noticeboard</a>
+        <a class="view-link hero-view-link" href="./index.html">Switch role</a>
         <button id="install-app" type="button" hidden>Install app</button>
       </div>
-      <h1>Teacher Admin</h1>
+      <h1>Teacher view</h1>
     </header>
     <p id="status" role="status">Checking sign-in…</p>
 
@@ -29,7 +29,11 @@
     </form>
 
     <section id="dashboard" hidden>
-      <button id="sign-out" type="button">Sign out</button>
+      <nav class="view-nav" aria-label="App views">
+        <span class="view-label" aria-current="page">Teacher view</span>
+        <a class="view-link view-link-primary" href="./index.html?view=student&amp;preview=teacher">View as student</a>
+        <button id="sign-out" type="button">Sign out</button>
+      </nav>
 
       <form id="editor">
         <h2 id="editor-heading">New notice</h2>
@@ -74,6 +78,10 @@
       <div id="notice-list"></div>
     </section>
   </main>
+  <footer class="site-footer">
+    <span class="footer-heart" aria-hidden="true">♥</span>
+    <span>with Love, <strong>Baarak Learning</strong></span>
+  </footer>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
