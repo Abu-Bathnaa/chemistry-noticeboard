@@ -4,45 +4,22 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Teacher Admin | Chemistry Revision Noticeboard</title>
-  <style>
-    body { margin: 0; background: #f2f7f4; color: #173329; font: 1rem/1.5 system-ui, sans-serif; }
-    main { max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
-    a { color: #236043; }
-    form, article { background: white; border: 1px solid #c5ded1; border-radius: 0.75rem; margin: 1rem 0; padding: 1rem; }
-    label { display: block; margin-bottom: 1rem; }
-    input, textarea, select {
-      display: block;
-      box-sizing: border-box;
-      width: 100%;
-      margin-top: 0.25rem;
-      padding: 0.6rem;
-      border: 1px solid #698679;
-      border-radius: 0.4rem;
-      background: white;
-      color: inherit;
-      font: inherit;
-    }
-    button {
-      padding: 0.55rem 0.8rem;
-      margin: 0.2rem;
-      border: 1px solid #23744e;
-      border-radius: 0.4rem;
-      background: white;
-      color: #173329;
-      font: inherit;
-      cursor: pointer;
-    }
-    button[type="submit"] { background: #23744e; color: white; }
-    button:disabled { opacity: 0.55; cursor: wait; }
-    article h3 { margin: 0; overflow-wrap: anywhere; }
-    article p { white-space: pre-wrap; overflow-wrap: anywhere; }
-    .notice-meta { margin: 0.3rem 0; color: #486356; }
-  </style>
+  <meta name="theme-color" content="#123d32">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <script src="./install.js" defer></script>
 </head>
 <body>
   <main>
-    <a href="./index.html">View public noticeboard</a>
-    <h1>Teacher Admin</h1>
+    <header class="hero">
+      <div class="hero-bar">
+        <a href="./index.html">Public noticeboard</a>
+        <button id="install-app" type="button" hidden>Install app</button>
+      </div>
+      <h1>Teacher Admin</h1>
+    </header>
     <p id="status" role="status">Checking sign-in…</p>
 
     <form id="login" hidden>
@@ -73,6 +50,10 @@
       </form>
 
       <h2>Notices</h2>
+      <div class="filters" role="group" aria-label="Notice list">
+        <button id="active-view" type="button" aria-pressed="true">Active</button>
+        <button id="archive-view" type="button" aria-pressed="false">Archived</button>
+      </div>
       <div id="notice-list"></div>
     </section>
   </main>
@@ -92,6 +73,7 @@
     let client;
     let editingId = null;
     let busy = false;
+    let showArchived = false;
 
     function resetEditor() {
       editingId = null;
@@ -173,21 +155,29 @@
     function changeNotice(id, changes, confirmation) {
       return run(async () => {
         await updateNotice(id, changes);
+        if (changes.archived_at && editingId === id) resetEditor();
         await loadNotices();
         statusLine.textContent = confirmation;
       });
     }
 
     async function loadNotices() {
-      const { data, error } = await client.from("notices")
-        .select("id, title, message, published, audience, resource_url, pinned")
-        .order("id", { ascending: false });
+      const query = client.from("notices")
+        .select("id, title, message, published, audience, resource_url, pinned, archived_at");
+
+      if (showArchived) {
+        query.not("archived_at", "is", null).order("archived_at", { ascending: false });
+      } else {
+        query.is("archived_at", null);
+      }
+
+      const { data, error } = await query.order("id", { ascending: false });
 
       if (error) throw error;
       list.replaceChildren();
 
       if (!data.length) {
-        list.textContent = "No notices yet.";
+        list.textContent = showArchived ? "No archived notices." : "No active notices.";
         return;
       }
 
@@ -199,11 +189,44 @@
 
         heading.textContent = notice.title;
         meta.className = "notice-meta";
-        const publication = notice.published ? "Published" : "Draft";
+        const publication = showArchived ? "Archived" : notice.published ? "Published" : "Draft";
         const pinStatus = notice.pinned ? " · Pinned" : "";
         meta.textContent = `${publication} · ${audienceLabels[notice.audience]}${pinStatus}`;
         message.textContent = notice.message;
 
+        if (showArchived) {
+          const restore = makeButton("Restore as draft", () => changeNotice(
+            notice.id,
+            { archived_at: null, published: false, pinned: false },
+            "Restored as a draft in Active."
+          ));
+          const remove = makeButton("Delete permanently", () => {
+            if (!window.confirm(`Permanently delete “${notice.title}”? This cannot be undone.`)) return;
+
+            run(async () => {
+              const { error } = await client.from("notices")
+                .delete()
+                .eq("id", notice.id)
+                .not("archived_at", "is", null)
+                .select("id")
+                .single();
+
+              if (error) throw error;
+              await loadNotices();
+              statusLine.textContent = "Notice permanently deleted.";
+            });
+          });
+          remove.className = "danger";
+          card.append(heading, meta, message, restore, remove);
+          list.append(card);
+          continue;
+        }
+
+        const archive = makeButton("Archive", () => changeNotice(
+          notice.id,
+          { archived_at: new Date().toISOString(), published: false, pinned: false },
+          "Notice moved to Archived."
+        ));
         const edit = makeButton("Edit", () => startEdit(notice));
         const publish = makeButton(
           notice.published ? "Unpublish" : "Publish",
@@ -213,7 +236,7 @@
             notice.published ? "Notice unpublished." : "Notice published."
           )
         );
-        card.append(heading, meta, message, edit, publish);
+        card.append(heading, meta, message, edit, publish, archive);
 
         if (notice.published) {
           const pin = makeButton(
@@ -230,6 +253,18 @@
         list.append(card);
       }
     }
+
+    async function setNoticeView(archived) {
+      showArchived = archived;
+      editor.hidden = archived;
+      get("active-view").setAttribute("aria-pressed", String(!archived));
+      get("archive-view").setAttribute("aria-pressed", String(archived));
+      list.replaceChildren();
+      await loadNotices();
+    }
+
+    get("active-view").addEventListener("click", () => run(() => setNoticeView(false)));
+    get("archive-view").addEventListener("click", () => run(() => setNoticeView(true)));
 
     async function showSession(session) {
       const isTeacher = session?.user.id === teacherId;
@@ -250,7 +285,7 @@
         return;
       }
 
-      await loadNotices();
+      await setNoticeView(false);
       statusLine.textContent = "Signed in as teacher.";
     }
 

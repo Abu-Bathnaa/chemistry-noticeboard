@@ -4,52 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chemistry Revision Noticeboard</title>
-  <style>
-    body {
-      margin: 0;
-      background: #f2f7f4;
-      color: #173329;
-      font: 1rem/1.6 system-ui, sans-serif;
-    }
-
-    main {
-      max-width: 42rem;
-      margin: 3rem auto;
-      padding: 0 1rem;
-    }
-
-    h1 { line-height: 1.2; }
-
-    article {
-      background: white;
-      border: 1px solid #c5ded1;
-      border-inline-start: 5px solid #23744e;
-      border-radius: 0.75rem;
-      margin: 1rem 0;
-      padding: 1rem 1.25rem;
-    }
-
-    article h2 {
-      margin: 0 0 0.4rem;
-      font-size: 1.15rem;
-    }
-
-    article p {
-      margin: 0;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-  </style>
+  <meta name="theme-color" content="#123d32">
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <script src="./install.js" defer></script>
 </head>
 <body>
   <main>
-    <h1>Chemistry Revision Noticeboard</h1>
+    <header class="hero">
+      <div class="hero-bar">
+        <img src="./icon-192.png" alt="">
+        <button id="install-app" type="button" hidden>Install app</button>
+      </div>
+      <h1>Chemistry Revision Noticeboard</h1>
+    </header>
+    <div class="filters">
     <label for="audience-filter">Show notices for</label>
     <select id="audience-filter">
       <option value="all">All notices</option>
       <option value="grade-11">Grade 11</option>
       <option value="grade-12">Grade 12</option>
     </select>
+    </div>
     <p id="status" role="status">Loading notices…</p>
     <section id="notices" aria-label="Published notices"></section>
   </main>
@@ -119,6 +97,7 @@
           date.textContent = `Added ${formattedDate}`;
           card.append(title, date, message);
           if (notice.pinned) {
+            card.dataset.pinned = "";
             const label = document.createElement("strong");
             label.textContent = "Pinned";
             card.prepend(label);
