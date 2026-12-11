@@ -20,10 +20,14 @@
       </div>
       <h1>Chemistry Revision Noticeboard</h1>
     </header>
+    <div class="filters" role="group" aria-label="Noticeboard views">
+      <button id="notices-view" type="button" aria-pressed="true">Notices</button>
+      <button id="exams-view" type="button" aria-pressed="false">Upcoming Exams</button>
+    </div>
     <div class="filters">
-    <label for="audience-filter">Show notices for</label>
+    <label for="audience-filter">Show for</label>
     <select id="audience-filter">
-      <option value="all">All notices</option>
+      <option value="all">All grades</option>
       <option value="grade-11">Grade 11</option>
       <option value="grade-12">Grade 12</option>
     </select>
@@ -42,6 +46,9 @@
     const status = document.querySelector("#status");
     const notices = document.querySelector("#notices");
 
+    const noticesView = document.querySelector("#notices-view");
+    const examsView = document.querySelector("#exams-view");
+    let showExams = false;
     let latestRequest = 0;
     let client;
 
@@ -56,6 +63,11 @@
 
       for (const timer of notices.querySelectorAll("[data-exam-start]")) {
         const secondsLeft = Math.ceil((Number(timer.dataset.examStart) - now) / 1000);
+        if (showExams && secondsLeft <= 0) {
+          timer.closest("article").remove();
+          continue;
+        }
+
         const days = Math.floor(secondsLeft / 86400);
         const hours = Math.floor(secondsLeft / 3600) % 24;
         const minutes = Math.floor(secondsLeft / 60) % 60;
@@ -66,13 +78,17 @@
 
         if (timer.textContent !== label) timer.textContent = label;
       }
+
+      if (showExams && status.textContent === "Upcoming exams" && !notices.childElementCount) {
+        status.textContent = "No upcoming exams for this selection.";
+      }
     }
 
     async function loadNotices() {
       const request = ++latestRequest;
       const audience = audienceFilter.value;
       notices.replaceChildren();
-      status.textContent = "Loading notices…";
+      status.textContent = showExams ? "Loading upcoming exams…" : "Loading notices…";
       try {
         client ??= window.supabase.createClient(projectUrl, publishableKey, {
           auth: {
@@ -84,11 +100,18 @@
 
         const query = client
           .from("notices")
-          .select("id, title, message, created_at, resource_url, pinned, exam_starts_at")
-          .order("pinned", { ascending: false })
-          .order("created_at", { ascending: false })
-          .order("id", { ascending: false })
-          .limit(20);
+          .select("id, title, message, created_at, resource_url, pinned, exam_starts_at, exam_type");
+
+        if (showExams) {
+          query.gt("exam_starts_at", new Date().toISOString())
+            .order("exam_starts_at", { ascending: true })
+            .order("id", { ascending: true });
+        } else {
+          query.order("pinned", { ascending: false })
+            .order("created_at", { ascending: false })
+            .order("id", { ascending: false })
+            .limit(20);
+        }
 
         if (audience !== "all") {
           query.in("audience", ["all", audience]);
@@ -98,9 +121,11 @@
         if (request !== latestRequest) return;
         if (error) throw error;
 
-        status.textContent = data.length
-          ? "Latest revision notices"
-          : "No published notices for this selection.";
+        if (showExams) {
+          status.textContent = data.length ? "Upcoming exams" : "No upcoming exams for this selection.";
+        } else {
+          status.textContent = data.length ? "Latest revision notices" : "No published notices for this selection.";
+        }
 
         for (const notice of data) {
           const card = document.createElement("article");
@@ -119,6 +144,12 @@
 
           date.textContent = `Added ${formattedDate}`;
           card.append(title, date, message);
+
+          if (notice.exam_type) {
+            const type = document.createElement("strong");
+            type.textContent = notice.exam_type;
+            card.prepend(type);
+          }
           if (notice.pinned) {
             card.dataset.pinned = "";
             const label = document.createElement("strong");
@@ -168,6 +199,18 @@
       }
     }
 
+    function setView(exams) {
+      if (showExams === exams) return;
+
+      showExams = exams;
+      noticesView.setAttribute("aria-pressed", String(!exams));
+      examsView.setAttribute("aria-pressed", String(exams));
+      notices.setAttribute("aria-label", exams ? "Upcoming exams" : "Published notices");
+      loadNotices();
+    }
+
+    noticesView.addEventListener("click", () => setView(false));
+    examsView.addEventListener("click", () => setView(true));
     audienceFilter.addEventListener("change", loadNotices);
     loadNotices();
     window.setInterval(updateCountdowns, 1000);

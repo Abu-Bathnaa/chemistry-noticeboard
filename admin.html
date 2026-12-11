@@ -47,6 +47,16 @@
         </label>
         <fieldset class="notice-timing">
           <legend>Timing (optional, Maldives time)</legend>
+          <label>Exam type
+            <select id="exam-type">
+              <option value="">No exam type</option>
+              <option>Class Test</option>
+              <option>Unit Test</option>
+              <option>Semester Exam</option>
+              <option>IAS</option>
+              <option>IAL</option>
+            </select>
+          </label>
           <label>Exam starts at <input id="exam-time" type="datetime-local"></label>
           <label>Publish at <input id="publish-at" type="datetime-local"></label>
           <label>Hide after <input id="hide-after" type="datetime-local"></label>
@@ -149,6 +159,7 @@
       get("message").value = notice.message;
       get("audience").value = notice.audience;
       get("resource-url").value = notice.resource_url ?? "";
+      get("exam-type").value = notice.exam_type ?? "";
       get("exam-time").value = toDateTimeInput(notice.exam_starts_at);
       get("publish-at").value = toDateTimeInput(notice.publish_at);
       get("hide-after").value = toDateTimeInput(notice.hide_after);
@@ -197,7 +208,7 @@
 
     async function loadNotices() {
       const query = client.from("notices")
-        .select("id, title, message, published, audience, resource_url, pinned, archived_at, exam_starts_at, publish_at, hide_after");
+        .select("id, title, message, published, audience, resource_url, pinned, archived_at, exam_starts_at, publish_at, hide_after, exam_type");
 
       if (showArchived) {
         query.not("archived_at", "is", null).order("archived_at", { ascending: false });
@@ -234,7 +245,9 @@
           publication = expired ? "Expired" : scheduled ? "Scheduled" : "Published";
         }
         const pinStatus = notice.pinned ? " · Pinned" : "";
-        meta.textContent = `${publication} · ${audienceLabels[notice.audience]}${pinStatus}`;
+        const details = [publication, audienceLabels[notice.audience], notice.exam_type]
+          .filter(Boolean).join(" · ");
+        meta.textContent = details + pinStatus;
         message.textContent = notice.message;
 
         if (showArchived) {
@@ -370,6 +383,7 @@
           audience: get("audience").value,
           resource_url: readResourceUrl(),
           exam_starts_at: readDateTime("exam-time"),
+          exam_type: get("exam-type").value || null,
           publish_at: publishAt,
           hide_after: hideAfter
         };

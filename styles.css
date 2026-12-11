@@ -80,3 +80,6 @@ button.danger { color: #9a2623; border-color: #c77a76; }
 .notice-timing p { margin: 0; color: var(--muted); }
 .exam-countdown { margin: .75rem 0; padding: .7rem .9rem; border-radius: .6rem; background: #e5f2df; }
 .exam-countdown b { font-variant-numeric: tabular-nums; }
+
+.filters + .filters { margin-top: .65rem; }
+article strong + strong { margin-inline-start: .35rem; }
