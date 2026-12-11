@@ -47,6 +47,7 @@
       <div class="filters" role="group" aria-label="Noticeboard views">
         <button id="notices-view" type="button" aria-pressed="true">Notices</button>
         <button id="exams-view" type="button" aria-pressed="false">Upcoming Exams</button>
+        <button id="resources-view" type="button" aria-pressed="false">Revision Resources</button>
       </div>
       <div class="filters">
         <label for="audience-filter">Show for</label>
@@ -55,6 +56,12 @@
           <option value="grade-11">Grade 11</option>
           <option value="grade-12">Grade 12</option>
         </select>
+      </div>
+      <div class="filters" id="resource-filters" hidden>
+        <label for="unit-filter">Unit</label>
+        <select id="unit-filter"><option value="">All units</option><option value="1">Unit 1 (WCH11)</option><option value="2">Unit 2 (WCH12)</option><option value="3">Unit 3 (WCH13)</option><option value="4">Unit 4 (WCH14)</option><option value="5">Unit 5 (WCH15)</option><option value="6">Unit 6 (WCH16)</option></select>
+        <label for="type-filter">Type</label>
+        <select id="type-filter"><option value="">All types</option><option>Past Paper</option><option>Mark Scheme</option><option>Worksheet</option><option>Other</option></select>
       </div>
       <p id="status" role="status">Loading notices…</p>
       <section id="notices" aria-label="Published notices"></section>
@@ -76,7 +83,10 @@
 
     const noticesView = document.querySelector("#notices-view");
     const examsView = document.querySelector("#exams-view");
-    let showExams = false;
+    const resourcesView = document.querySelector("#resources-view");
+    const unitFilter = document.querySelector("#unit-filter");
+    const typeFilter = document.querySelector("#type-filter");
+    let activeView = "notices";
     let latestRequest = 0;
     let client;
 
@@ -91,7 +101,7 @@
 
       for (const timer of notices.querySelectorAll("[data-exam-start]")) {
         const secondsLeft = Math.ceil((Number(timer.dataset.examStart) - now) / 1000);
-        if (showExams && secondsLeft <= 0) {
+        if (activeView === "exams" && secondsLeft <= 0) {
           timer.closest("article").remove();
           continue;
         }
@@ -107,7 +117,7 @@
         if (timer.textContent !== label) timer.textContent = label;
       }
 
-      if (showExams && status.textContent === "Upcoming exams" && !notices.childElementCount) {
+      if (activeView === "exams" && status.textContent === "Upcoming exams" && !notices.childElementCount) {
         status.textContent = "No upcoming exams for this selection.";
       }
     }
@@ -116,7 +126,8 @@
       const request = ++latestRequest;
       const audience = audienceFilter.value;
       notices.replaceChildren();
-      status.textContent = showExams ? "Loading upcoming exams…" : "Loading notices…";
+      const viewName = { notices: "notices", exams: "upcoming exams", resources: "revision resources" }[activeView];
+      status.textContent = `Loading ${viewName}…`;
       try {
         client ??= window.supabase.createClient(projectUrl, publishableKey, {
           auth: {
@@ -128,17 +139,25 @@
 
         const query = client
           .from("notices")
-          .select("id, title, message, created_at, resource_url, pinned, exam_starts_at, exam_type");
+          .select("id, title, message, created_at, resource_url, pinned, exam_starts_at, exam_type, resource_kind, resource_unit");
 
-        if (showExams) {
+        if (activeView === "resources") {
+          query.not("resource_kind", "is", null);
+          if (unitFilter.value) query.eq("resource_unit", Number(unitFilter.value));
+          if (typeFilter.value) query.eq("resource_kind", typeFilter.value);
+        } else {
+          query.is("resource_kind", null);
+        }
+
+        if (activeView === "exams") {
           query.gt("exam_starts_at", new Date().toISOString())
             .order("exam_starts_at", { ascending: true })
             .order("id", { ascending: true });
         } else {
           query.order("pinned", { ascending: false })
             .order("created_at", { ascending: false })
-            .order("id", { ascending: false })
-            .limit(20);
+            .order("id", { ascending: false });
+          if (activeView === "notices") query.limit(20);
         }
 
         if (audience !== "all") {
@@ -149,8 +168,10 @@
         if (request !== latestRequest) return;
         if (error) throw error;
 
-        if (showExams) {
+        if (activeView === "exams") {
           status.textContent = data.length ? "Upcoming exams" : "No upcoming exams for this selection.";
+        } else if (activeView === "resources") {
+          status.textContent = data.length ? "Revision resources" : "No published resources match these filters.";
         } else {
           status.textContent = data.length ? "Latest revision notices" : "No published notices for this selection.";
         }
@@ -173,6 +194,11 @@
           date.textContent = `Added ${formattedDate}`;
           card.append(title, date, message);
 
+          if (notice.resource_kind) {
+            const label = document.createElement("strong");
+            label.textContent = `${notice.resource_kind} · Unit ${notice.resource_unit} (WCH1${notice.resource_unit})`;
+            card.prepend(label);
+          }
           if (notice.exam_type) {
             const type = document.createElement("strong");
             type.textContent = notice.exam_type;
@@ -227,13 +253,16 @@
       }
     }
 
-    function setView(exams) {
-      if (showExams === exams) return;
+    const viewButtons = { notices: noticesView, exams: examsView, resources: resourcesView };
 
-      showExams = exams;
-      noticesView.setAttribute("aria-pressed", String(!exams));
-      examsView.setAttribute("aria-pressed", String(exams));
-      notices.setAttribute("aria-label", exams ? "Upcoming exams" : "Published notices");
+    function setView(view) {
+      if (activeView === view) return;
+      activeView = view;
+      for (const [name, button] of Object.entries(viewButtons)) {
+        button.setAttribute("aria-pressed", String(name === view));
+      }
+      document.querySelector("#resource-filters").hidden = view !== "resources";
+      notices.setAttribute("aria-label", { notices: "Published notices", exams: "Upcoming exams", resources: "Revision resources" }[view]);
       loadNotices();
     }
 
@@ -247,8 +276,11 @@
       const sdk = document.createElement("script");
       sdk.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
       sdk.addEventListener("load", () => {
-        noticesView.addEventListener("click", () => setView(false));
-        examsView.addEventListener("click", () => setView(true));
+        for (const [view, button] of Object.entries(viewButtons)) {
+          button.addEventListener("click", () => setView(view));
+        }
+        unitFilter.addEventListener("change", loadNotices);
+        typeFilter.addEventListener("change", loadNotices);
         audienceFilter.addEventListener("change", loadNotices);
         loadNotices();
         window.setInterval(updateCountdowns, 1000);

@@ -36,7 +36,13 @@
       </nav>
 
       <form id="editor">
-        <h2 id="editor-heading">New notice</h2>
+        <h2 id="editor-heading">New post</h2>
+        <label>Post type
+          <select id="resource-kind"><option value="">Notice or exam</option><option>Past Paper</option><option>Mark Scheme</option><option>Worksheet</option><option>Other</option></select>
+        </label>
+        <label id="resource-unit-field" hidden>Unit
+          <select id="resource-unit"><option value="">Select a unit</option><option value="1">Unit 1 (WCH11)</option><option value="2">Unit 2 (WCH12)</option><option value="3">Unit 3 (WCH13)</option><option value="4">Unit 4 (WCH14)</option><option value="5">Unit 5 (WCH15)</option><option value="6">Unit 6 (WCH16)</option></select>
+        </label>
         <label>Title <input id="title" required></label>
         <label>Message <textarea id="message" rows="4" required></textarea></label>
         <label>Audience
@@ -46,12 +52,12 @@
             <option value="grade-12">Grade 12</option>
           </select>
         </label>
-        <label>Resource link (optional)
+        <label><span id="resource-link-label">Resource link (optional)</span>
           <input id="resource-url" type="url" placeholder="https://drive.google.com/…">
         </label>
         <fieldset class="notice-timing">
           <legend>Timing (optional, Maldives time)</legend>
-          <label>Exam type
+          <label id="exam-type-field">Exam type
             <select id="exam-type">
               <option value="">No exam type</option>
               <option>Class Test</option>
@@ -61,7 +67,7 @@
               <option>IAL</option>
             </select>
           </label>
-          <label>Exam starts at <input id="exam-time" type="datetime-local"></label>
+          <label id="exam-time-field">Exam starts at <input id="exam-time" type="datetime-local"></label>
           <label>Publish at <input id="publish-at" type="datetime-local"></label>
           <label>Hide after <input id="hide-after" type="datetime-local"></label>
           <p>Save a draft first, then click Publish or Schedule. Leave Publish at blank to publish immediately.</p>
@@ -70,7 +76,7 @@
         <button id="cancel" type="button" hidden>Cancel edit</button>
       </form>
 
-      <h2>Notices</h2>
+      <h2>Notices and resources</h2>
       <div class="filters" role="group" aria-label="Notice list">
         <button id="active-view" type="button" aria-pressed="true">Active</button>
         <button id="archive-view" type="button" aria-pressed="false">Archived</button>
@@ -100,10 +106,23 @@
     let busy = false;
     let showArchived = false;
 
+    function syncPostType() {
+      const isResource = Boolean(get("resource-kind").value);
+      get("resource-unit-field").hidden = !isResource;
+      get("resource-unit").required = isResource;
+      get("resource-url").required = isResource;
+      get("resource-link-label").textContent = isResource ? "Resource link" : "Resource link (optional)";
+      get("exam-type-field").hidden = isResource;
+      get("exam-time-field").hidden = isResource;
+    }
+
+    get("resource-kind").addEventListener("change", syncPostType);
+
     function resetEditor() {
       editingId = null;
       editor.reset();
-      get("editor-heading").textContent = "New notice";
+      syncPostType();
+      get("editor-heading").textContent = "New post";
       get("save").textContent = "Save draft";
       get("cancel").hidden = true;
     }
@@ -167,11 +186,14 @@
       get("message").value = notice.message;
       get("audience").value = notice.audience;
       get("resource-url").value = notice.resource_url ?? "";
+      get("resource-kind").value = notice.resource_kind ?? "";
+      get("resource-unit").value = notice.resource_unit ?? "";
+      syncPostType();
       get("exam-type").value = notice.exam_type ?? "";
       get("exam-time").value = toDateTimeInput(notice.exam_starts_at);
       get("publish-at").value = toDateTimeInput(notice.publish_at);
       get("hide-after").value = toDateTimeInput(notice.hide_after);
-      get("editor-heading").textContent = "Edit notice";
+      get("editor-heading").textContent = "Edit post";
       get("save").textContent = "Save changes";
       get("cancel").hidden = false;
       get("title").focus();
@@ -216,7 +238,7 @@
 
     async function loadNotices() {
       const query = client.from("notices")
-        .select("id, title, message, published, audience, resource_url, pinned, archived_at, exam_starts_at, publish_at, hide_after, exam_type");
+        .select("id, title, message, published, audience, resource_url, pinned, archived_at, exam_starts_at, publish_at, hide_after, exam_type, resource_kind, resource_unit");
 
       if (showArchived) {
         query.not("archived_at", "is", null).order("archived_at", { ascending: false });
@@ -253,7 +275,8 @@
           publication = expired ? "Expired" : scheduled ? "Scheduled" : "Published";
         }
         const pinStatus = notice.pinned ? " · Pinned" : "";
-        const details = [publication, audienceLabels[notice.audience], notice.exam_type]
+        const details = [publication, audienceLabels[notice.audience], notice.exam_type, notice.resource_kind,
+          notice.resource_unit ? `Unit ${notice.resource_unit}` : null]
           .filter(Boolean).join(" · ");
         meta.textContent = details + pinStatus;
         message.textContent = notice.message;
@@ -385,13 +408,23 @@
           throw new Error("Hide after must be later than Publish at.");
         }
 
+        const resourceKind = get("resource-kind").value || null;
+        const resourceUnit = resourceKind ? Number(get("resource-unit").value) : null;
+        const resourceUrl = readResourceUrl();
+
+        if (resourceKind && (!resourceUrl || !Number.isInteger(resourceUnit) || resourceUnit < 1 || resourceUnit > 6)) {
+          throw new Error("Choose a unit and enter an HTTPS resource link.");
+        }
+
         const changes = {
           title,
           message,
           audience: get("audience").value,
-          resource_url: readResourceUrl(),
-          exam_starts_at: readDateTime("exam-time"),
-          exam_type: get("exam-type").value || null,
+          resource_url: resourceUrl,
+          resource_kind: resourceKind,
+          resource_unit: resourceUnit,
+          exam_starts_at: resourceKind ? null : readDateTime("exam-time"),
+          exam_type: resourceKind ? null : get("exam-type").value || null,
           publish_at: publishAt,
           hide_after: hideAfter
         };
