@@ -124,6 +124,11 @@
           </select>
         </label>
 
+        <label for="resource-url">Resource link (optional)
+          <input id="resource-url" type="url"
+                 placeholder="https://drive.google.com/…">
+        </label>
+
         <button id="save" type="submit">Save draft</button>
         <button id="cancel" type="button" hidden>Cancel edit</button>
       </form>
@@ -154,6 +159,7 @@
     const titleInput = get("title");
     const messageInput = get("message");
     const audienceInput = get("audience");
+    const resourceInput = get("resource-url");
 
     let client;
     let editingId = null;
@@ -202,11 +208,31 @@
       titleInput.value = notice.title;
       messageInput.value = notice.message;
       audienceInput.value = notice.audience;
+      resourceInput.value = notice.resource_url ?? "";
 
       get("editor-heading").textContent = "Edit notice";
       get("save").textContent = "Save changes";
       get("cancel").hidden = false;
       titleInput.focus();
+    }
+
+    function readResourceUrl() {
+      const value = resourceInput.value.trim();
+      if (!value) return null;
+
+      let url;
+
+      try {
+        url = new URL(value);
+      } catch {
+        throw new Error("Enter a complete HTTPS resource link.");
+      }
+
+      if (url.protocol !== "https:" || url.username || url.password) {
+        throw new Error("Enter an HTTPS resource link without login details in the URL.");
+      }
+
+      return url.href;
     }
 
     async function updateNotice(id, changes) {
@@ -223,7 +249,7 @@
     async function loadNotices() {
       const { data, error } = await client
         .from("notices")
-        .select("id, title, message, published, audience")
+        .select("id, title, message, published, audience, resource_url")
         .order("id", { ascending: false });
 
       if (error) throw error;
@@ -288,6 +314,7 @@
 
     login.addEventListener("submit", (event) => {
       event.preventDefault();
+
       run(async () => {
         const passwordInput = get("password");
         const { data, error } = await client.auth.signInWithPassword({
@@ -303,16 +330,21 @@
 
     editor.addEventListener("submit", (event) => {
       event.preventDefault();
-      run(async () => {
-        const changes = {
-          title: titleInput.value.trim(),
-          message: messageInput.value.trim(),
-          audience: audienceInput.value
-        };
 
-        if (!changes.title || !changes.message) {
+      run(async () => {
+        const title = titleInput.value.trim();
+        const message = messageInput.value.trim();
+
+        if (!title || !message) {
           throw new Error("Enter both a title and a message.");
         }
+
+        const changes = {
+          title,
+          message,
+          audience: audienceInput.value,
+          resource_url: readResourceUrl()
+        };
 
         const isNewNotice = editingId === null;
 
