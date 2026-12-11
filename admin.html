@@ -45,6 +45,13 @@
         <label>Resource link (optional)
           <input id="resource-url" type="url" placeholder="https://drive.google.com/…">
         </label>
+        <fieldset class="notice-timing">
+          <legend>Timing (optional, Maldives time)</legend>
+          <label>Exam starts at <input id="exam-time" type="datetime-local"></label>
+          <label>Publish at <input id="publish-at" type="datetime-local"></label>
+          <label>Hide after <input id="hide-after" type="datetime-local"></label>
+          <p>Save a draft first, then click Publish or Schedule. Leave Publish at blank to publish immediately.</p>
+        </fieldset>
         <button id="save" type="submit">Save draft</button>
         <button id="cancel" type="button" hidden>Cancel edit</button>
       </form>
@@ -112,12 +119,39 @@
       return button;
     }
 
+    const maldivesTime = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Indian/Maldives",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23"
+    });
+
+    function toDateTimeInput(value) {
+      if (!value) return "";
+
+      const parts = Object.fromEntries(
+        maldivesTime.formatToParts(new Date(value)).map(({type, value}) => [type, value])
+      );
+      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+    }
+
+    function readDateTime(id) {
+      const value = get(id).value;
+      return value ? new Date(`${value}+05:00`).toISOString() : null;
+    }
+
     function startEdit(notice) {
       editingId = notice.id;
       get("title").value = notice.title;
       get("message").value = notice.message;
       get("audience").value = notice.audience;
       get("resource-url").value = notice.resource_url ?? "";
+      get("exam-time").value = toDateTimeInput(notice.exam_starts_at);
+      get("publish-at").value = toDateTimeInput(notice.publish_at);
+      get("hide-after").value = toDateTimeInput(notice.hide_after);
       get("editor-heading").textContent = "Edit notice";
       get("save").textContent = "Save changes";
       get("cancel").hidden = false;
@@ -163,7 +197,7 @@
 
     async function loadNotices() {
       const query = client.from("notices")
-        .select("id, title, message, published, audience, resource_url, pinned, archived_at");
+        .select("id, title, message, published, audience, resource_url, pinned, archived_at, exam_starts_at, publish_at, hide_after");
 
       if (showArchived) {
         query.not("archived_at", "is", null).order("archived_at", { ascending: false });
@@ -189,7 +223,16 @@
 
         heading.textContent = notice.title;
         meta.className = "notice-meta";
-        const publication = showArchived ? "Archived" : notice.published ? "Published" : "Draft";
+        const now = Date.now();
+        const scheduled = notice.publish_at && Date.parse(notice.publish_at) > now;
+        const expired = notice.hide_after && Date.parse(notice.hide_after) <= now;
+        let publication = "Draft";
+
+        if (showArchived) {
+          publication = "Archived";
+        } else if (notice.published) {
+          publication = expired ? "Expired" : scheduled ? "Scheduled" : "Published";
+        }
         const pinStatus = notice.pinned ? " · Pinned" : "";
         meta.textContent = `${publication} · ${audienceLabels[notice.audience]}${pinStatus}`;
         message.textContent = notice.message;
@@ -229,11 +272,11 @@
         ));
         const edit = makeButton("Edit", () => startEdit(notice));
         const publish = makeButton(
-          notice.published ? "Unpublish" : "Publish",
+          notice.published ? "Unpublish" : scheduled ? "Schedule" : "Publish",
           () => changeNotice(
             notice.id,
             notice.published ? { published: false, pinned: false } : { published: true },
-            notice.published ? "Notice unpublished." : "Notice published."
+            notice.published ? "Notice unpublished." : scheduled ? "Notice scheduled." : expired ? "Notice enabled, but its hide time has passed." : "Notice published."
           )
         );
         card.append(heading, meta, message, edit, publish, archive);
@@ -314,11 +357,21 @@
           throw new Error("Enter both a title and a message.");
         }
 
+        const publishAt = readDateTime("publish-at");
+        const hideAfter = readDateTime("hide-after");
+
+        if (publishAt && hideAfter && Date.parse(hideAfter) <= Date.parse(publishAt)) {
+          throw new Error("Hide after must be later than Publish at.");
+        }
+
         const changes = {
           title,
           message,
           audience: get("audience").value,
-          resource_url: readResourceUrl()
+          resource_url: readResourceUrl(),
+          exam_starts_at: readDateTime("exam-time"),
+          publish_at: publishAt,
+          hide_after: hideAfter
         };
 
         const isNewNotice = editingId === null;

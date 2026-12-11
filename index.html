@@ -45,6 +45,29 @@
     let latestRequest = 0;
     let client;
 
+    const examDate = new Intl.DateTimeFormat("en-GB", {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "Indian/Maldives"
+    });
+
+    function updateCountdowns() {
+      const now = Date.now();
+
+      for (const timer of notices.querySelectorAll("[data-exam-start]")) {
+        const secondsLeft = Math.ceil((Number(timer.dataset.examStart) - now) / 1000);
+        const days = Math.floor(secondsLeft / 86400);
+        const hours = Math.floor(secondsLeft / 3600) % 24;
+        const minutes = Math.floor(secondsLeft / 60) % 60;
+        const seconds = secondsLeft % 60;
+        const label = secondsLeft > 0
+          ? `Starts in ${days}d ${hours}h ${minutes}m ${seconds}s`
+          : "Exam start time has passed";
+
+        if (timer.textContent !== label) timer.textContent = label;
+      }
+    }
+
     async function loadNotices() {
       const request = ++latestRequest;
       const audience = audienceFilter.value;
@@ -61,7 +84,7 @@
 
         const query = client
           .from("notices")
-          .select("id, title, message, created_at, resource_url, pinned")
+          .select("id, title, message, created_at, resource_url, pinned, exam_starts_at")
           .order("pinned", { ascending: false })
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
@@ -119,8 +142,25 @@
             }
           }
 
+          const examStart = Date.parse(notice.exam_starts_at);
+
+          if (Number.isFinite(examStart)) {
+            const countdown = document.createElement("div");
+            countdown.className = "exam-countdown";
+
+            const startsAt = document.createElement("time");
+            startsAt.dateTime = notice.exam_starts_at;
+            startsAt.textContent = `${examDate.format(examStart)} · Maldives time`;
+
+            const timer = document.createElement("b");
+            timer.dataset.examStart = String(examStart);
+            countdown.append(startsAt, timer);
+            message.before(countdown);
+          }
+
           notices.append(card);
         }
+        updateCountdowns();
       } catch (error) {
         if (request !== latestRequest) return;
         status.textContent = "Could not load notices. Check the setup and reload.";
@@ -130,6 +170,7 @@
 
     audienceFilter.addEventListener("change", loadNotices);
     loadNotices();
+    window.setInterval(updateCountdowns, 1000);
   </script>
 </body>
 </html>
